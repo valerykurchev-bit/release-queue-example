@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Release Queue Example</title><meta name="viewport" content="width=device-width,initial-scale=1">
+</head><body>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Example release queue dashboard for a mobile team, with made-up tickets: what is merged but not yet released on Android and iOS, a chart of how long tickets wait, a queue-size trend, and which tickets can move to Done.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+/* Layout: header card, platform switch, four counters, one stacked-bar chart, then the ticket table.
+   Same look as the Team focus board: its tokens, cards, pills and table. */
+:root{color-scheme:light dark;
+--bg:light-dark(oklch(1 0 0),oklch(.145 0 0));--ink:light-dark(oklch(.145 0 0),oklch(.985 0 0));
+--card:light-dark(oklch(1 0 0),oklch(.205 0 0));--muted:light-dark(oklch(.97 0 0),oklch(.269 0 0));
+--mute:light-dark(oklch(.53 0 0),oklch(.708 0 0));--line:light-dark(oklch(.922 0 0),oklch(1 0 0/10%));
+--ring:light-dark(oklch(.145 0 0/10%),oklch(.985 0 0/10%));
+--c-a:light-dark(oklch(.62 .15 165),oklch(.72 .15 165));--c-i:light-dark(oklch(.58 .16 255),oklch(.72 .13 255));--c-x:light-dark(oklch(.58 .18 300),oklch(.72 .14 300));
+--g-d:light-dark(oklch(.6 .2 27),oklch(.7 .17 22));--g-r:light-dark(oklch(.75 .16 75),oklch(.8 .15 85));--g-w:light-dark(oklch(.72 .02 250),oklch(.5 .02 250));
+--warn-bg:oklch(.769 .188 70.08/12%);--warn-line:oklch(.769 .188 70.08/40%)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px Geist,system-ui,sans-serif;overflow-x:clip;
+padding-block:32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1280px;margin:auto;display:flex;flex-direction:column;gap:16px}
+h1,h2,p,ul{margin:0;font-weight:500}p{font-weight:400}
+a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid oklch(.6 0 0);outline-offset:2px;border-radius:4px}
+.mute{color:var(--mute);font-weight:400}.s{font-size:12px;line-height:16px}
+.card{background:var(--card);border-radius:14px;box-shadow:0 0 0 1px var(--ring);padding:16px;display:flex;flex-direction:column;gap:16px}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:start}
+.head h1,.head h2{font-size:16px;line-height:22px}.head p{grid-column:1;color:var(--mute)}
+.act{grid-column:2;grid-row:1/3;display:flex;align-items:center;gap:12px}
+.b{font:500 12.8px/1 Geist,system-ui,sans-serif;height:28px;padding:0 10px;display:inline-flex;align-items:center;gap:4px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:inherit;cursor:pointer;white-space:nowrap}
+.b:hover{background:var(--muted)}.b:disabled{opacity:.5;cursor:default}
+.ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.b:disabled .ic{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+#msg:empty{display:none}#msg,.warn{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border:1px solid var(--warn-line);background:var(--warn-bg);border-radius:10px;padding:12px 16px}
+.seg{display:inline-flex;flex-wrap:wrap;max-width:100%;padding:3px;border-radius:10px;background:var(--muted);align-self:flex-start}
+.seg button{font:500 13px/1 Geist,system-ui,sans-serif;white-space:nowrap;height:26px;padding:0 14px;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer}
+.seg button:hover{color:var(--ink)}.seg [aria-pressed=true]{background:light-dark(#fff,oklch(.37 0 0));color:var(--ink);box-shadow:0 1px 2px #0002}
+#q{font:inherit;font-size:13px;height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:inherit;min-width:220px;flex:1;max-width:360px}
+.bar2{display:flex;flex-wrap:wrap;gap:8px 16px}
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}.pipe:empty{display:none}
+.pl{gap:8px}.pl h2{font-size:14px;line-height:20px}.pl dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px}.pl dt{color:var(--mute)}.pl dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}@media (max-width:900px){.two{grid-template-columns:1fr}}
+.dev{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) 24px;gap:8px;align-items:center;padding:3px 0}
+.dev .n{font-variant-numeric:tabular-nums;text-align:right}.dev .bar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--muted)}.dev .bar i{display:block;height:100%}
+.chart path.ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.chart path.la{stroke:var(--c-a)}.chart path.li{stroke:var(--c-i)}.chart text.mk{font-size:10.5px;font-weight:500;stroke:var(--card);stroke-width:4px;paint-order:stroke}.chart text.mk.a,.chart text.val.a{fill:var(--c-a)}.chart text.mk.i,.chart text.val.i{fill:var(--c-i)}
+.chart text.val{font-size:12px;font-weight:600}
+.chart line.cut.a{stroke:var(--c-a);stroke-dasharray:4 3;opacity:.85}.chart line.cut.i{stroke:var(--c-i);stroke-dasharray:1.5 3.5;stroke-linecap:round;opacity:.95}.chart circle.da{fill:var(--c-a)}.chart circle.di{fill:var(--c-i)}
+.gd{background:var(--g-d)}.gr{background:var(--g-r)}.gw{background:var(--g-w)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px}
+.tile{gap:4px;padding:16px}.tile .n{font-size:28px;line-height:32px;font-weight:600;font-variant-numeric:tabular-nums}
+.chart{width:100%;height:auto;display:block}.chart rect{stroke:none}.chart text{fill:var(--mute);stroke:none;font:11px Geist,system-ui,sans-serif}
+.chart line{stroke:var(--line);stroke-width:1}.sa{fill:var(--c-a)}.si{fill:var(--c-i)}.sx{fill:var(--c-x)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px}.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.scroll{overflow-x:auto}
+table{width:100%;min-width:1180px;table-layout:fixed;border-collapse:collapse}
+th{font-weight:500;padding:8px;text-align:left;color:var(--mute)}td{padding:8px;vertical-align:top}
+tr{border-bottom:1px solid var(--line)}tbody tr:last-child{border:0}
+.c1{width:130px}.c3{width:140px}.c4{width:130px}.c5{width:140px}.c6{width:130px}.c7{width:150px}.c8{width:170px}
+td .p{white-space:normal;height:auto;min-height:20px;padding-block:2px;line-height:16px}
+.sm{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;text-overflow:clip}
+details.how{border-top:1px solid var(--line);padding-top:12px}details.how summary{cursor:pointer;font-weight:500}details.how ul{list-style:disc;padding-left:18px;margin:8px 0 0;display:flex;flex-direction:column;gap:4px}details.how li{font-weight:400}
+.th{all:unset;cursor:pointer;font-weight:500;color:var(--mute);white-space:nowrap}.th:hover{color:var(--ink)}.th:focus-visible{outline:2px solid oklch(.6 0 0);outline-offset:2px;border-radius:4px}
+.chart line.cut{stroke:var(--ink);stroke-dasharray:3 3;opacity:.55}
+.t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.key{font-variant-numeric:tabular-nums;font-weight:500}
+.p{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:99px;font-size:12px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums;background:var(--muted);color:var(--mute);margin:0 4px 4px 0}
+.p.a{background:oklch(.769 .188 70.08/20%);color:light-dark(oklch(.473 .137 46.201),oklch(.879 .169 91.605))}
+.p.r{background:oklch(.637 .237 25.331/15%);color:light-dark(oklch(.505 .213 27.518),oklch(.808 .114 19.571))}
+.p.g{background:oklch(.696 .17 162.48/15%);color:light-dark(oklch(.508 .118 165.612),oklch(.845 .143 164.978))}
+.p.k{background:oklch(.656 .241 354.308/15%);color:light-dark(oklch(.525 .223 3.958),oklch(.823 .12 346.018))}
+.p.b2{background:oklch(.62 .17 255/15%);color:light-dark(oklch(.45 .17 255),oklch(.8 .1 255))}
+.sk{height:24px;border-radius:8px;background:var(--muted);animation:pulse 2s ease-in-out infinite}@keyframes pulse{50%{opacity:.5}}
+.empty{padding:24px 0;text-align:center}
+@media (max-width:760px){
+  .scroll{overflow:visible}table{min-width:0;table-layout:auto}thead{display:none}
+  tbody tr{display:flex;flex-wrap:wrap;gap:4px 14px;padding:12px 0;align-items:flex-start}
+  tbody td{display:block;padding:0;height:auto;width:auto!important}
+  tbody td.c1,tbody td.sm{width:100%!important}
+  tbody td[data-l]::before{content:attr(data-l) ": ";color:var(--mute);font-size:12px}
+  tbody td.c3 .t,tbody td.c3 .sm{display:inline}
+}
+@media (max-width:560px){.head{grid-template-columns:1fr}.act{grid-column:1;grid-row:auto}}
+@media (prefers-reduced-motion:reduce){.sk,.b:disabled .ic{animation:none}}
+</style>
+
+<main>
+  <section class="card">
+    <div class="head">
+      <h1>Release queue <span class="p k">Example</span></h1>
+      <p>Sample data: every ticket, name and number on this page is made up. The real version reads live from Jira and GitHub.</p>
+      <div class="act"><span id="at" class="mute s" aria-live="polite"></span>
+        <button id="refresh" class="b" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Refresh</button></div>
+    </div>
+    <div id="msg" role="status"></div>
+    <p id="delta" class="mute s" hidden></p>
+  </section>
+
+  <div class="bar2">
+    <div id="view" class="seg" role="group" aria-label="Platform">
+      <button type="button" data-f="all" aria-pressed="true">All</button>
+      <button type="button" data-f="android" aria-pressed="false">Android</button>
+      <button type="button" data-f="ios" aria-pressed="false">iOS</button>
+    </div>
+    <div id="relf" class="seg" role="group" aria-label="Release state">
+      <button type="button" data-r="all" data-l="Any release state" aria-pressed="true">Any release state</button>
+      <button type="button" data-r="done" data-l="Can move to Done" aria-pressed="false">Can move to Done</button>
+      <button type="button" data-r="rel" data-l="In a release" aria-pressed="false">In a release</button>
+      <button type="button" data-r="wait" data-l="Not in a release yet" aria-pressed="false">Not in a release yet</button>
+    </div>
+    <input id="q" type="search" placeholder="Search key, summary, developer, feature" aria-label="Search tickets" autocomplete="off">
+  </div>
+
+  <div id="tiles" class="tiles"><div class="card tile"><div class="sk"></div></div><div class="card tile"><div class="sk"></div></div><div class="card tile"><div class="sk"></div></div><div class="card tile"><div class="sk"></div></div></div>
+
+  <div id="pipe" class="pipe"></div>
+
+  <div class="two">
+    <section class="card">
+      <div class="head"><h2>When tickets became ready</h2><p>Tickets still waiting, by the day Jira moved them to Ready for Deployment.</p></div>
+      <div id="chart"><div class="sk" style="height:200px"></div></div>
+      <div id="legend" class="legend s mute"></div>
+    </section>
+    <section class="card">
+      <div class="head"><h2 id="devtitle">Who has tickets waiting</h2><p id="devsub">By developer, and where each ticket stands.</p></div>
+      <div class="bar2" style="gap:8px">
+        <div id="by" class="seg" role="group" aria-label="Group by">
+          <button type="button" data-b="dev" aria-pressed="true">Developer</button>
+          <button type="button" data-b="epic" aria-pressed="false">Feature</button>
+        </div>
+        <button id="fu" class="b" type="button">Copy follow-ups</button>
+      </div>
+      <div id="devs"></div>
+      <div id="devleg" class="legend s mute"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="head"><h2>Queue size over time</h2><p id="trendnote">Tickets in Ready for Deployment on each of the last 30 days.</p></div>
+    <div id="trend"><div class="sk" style="height:200px"></div></div>
+    <div id="trendleg" class="legend s mute"></div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2>Waiting tickets</h2><p id="count">Oldest first.</p>
+      <div class="act"><button id="copy" class="b" type="button" hidden>Copy keys to move to Done</button></div></div>
+    <div class="scroll" id="tbl"><div class="sk"></div></div>
+  </section>
+
+  <details class="how mute s">
+    <summary>How this page works</summary>
+    <ul>
+      <li>This example runs on built-in sample data. The real version reads Jira (status Ready for Deployment, label Android or iOS) and GitHub live, with the viewer's own access.</li>
+      <li>"Ready since" is the day the ticket's status category last changed. Developer is the Developer field, otherwise the assignee.</li>
+      <li>Release: "Released X.Y" means the ticket's Jira fix version (Android_vX.Y.0 or iOS_vX.Y.0) is released, so the ticket can move to Done. "In X.Y, not released" means the fix version is still open. Android tickets with no fix version are checked against GitHub: "In X.Y branch" when the last PR into main merged before that release's "Bump version to X.Y.0" PR, "Next release" when it merged after the latest cut. iOS tickets with no fix version show "no fix version yet".</li>
+      <li>"Can move to Done" is a released fix version. "In a release" is an open fix version or an Android release branch. "Not in a release yet" is the rest.</li>
+      <li>Backend: a linked ticket whose summary starts with "BE:" or names Backend. Amber means it is not done in Jira; whether it is deployed is not visible here.</li>
+      <li>"Before the queue" counts Android and iOS tickets earlier in the flow. The pipeline cards read the versions found on the waiting tickets only.</li>
+      <li>Queue size over time asks Jira how many tickets had the status Ready for Deployment on each day. Tickets that shipped but were never moved to Done still count, so a sharp drop usually means someone moved tickets to Done.</li>
+      <li>"Copy" under Release notes copies the tickets of a version that is not released yet, grouped by feature. "Copy follow-ups" lists, per developer, tickets that can move to Done and tickets waiting over a week with no release.</li>
+      <li>"new" marks tickets that were not in the queue at your last visit in this browser. The address of the page keeps the platform and release filters, for example #ios-done.</li>
+    </ul>
+  </details>
+</main>
+
+<script>
+const SERVER='Atlassian MCP',GH='GitHub MCP Server',CLOUD='example.atlassian.net',BROWSE='#',ORG='example-org';
+const JQL='project in ("APP") AND status = "Ready for Deployment" AND labels in (ios, android) ORDER BY updated ASC';
+const FIELDS=['summary','status','labels','parent','statuscategorychangedate','fixVersions','issuetype','issuelinks','customfield_10141'];
+const DAYMS=864e5,SAVED={staleTime:DAYMS,gcTime:DAYMS},NEW={refresh:true,gcTime:DAYMS};
+const DENIED=['needs_reauth','server_not_connected','blocked_by_policy','approval_required','not_in_manifest','consent_required','not_granted','capability_disabled','held_export','selection_required'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const fmtUtc=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'}),fmtLocal=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short'});
+const clock=t=>new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'}).format(new Date(t));
+const dayOf=t=>{const d=new Date(t);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())}; // local calendar day as UTC midnight
+const PLAT=['android','ios'],LABEL={android:'Android',ios:'iOS'};
+
+
+// Sample data source standing in for the Jira and GitHub connectors. Dates are relative to today.
+const sampleMcp=(()=>{
+  const D=864e5,now=Date.now(),ago=n=>new Date(now-n*D),iso=n=>ago(n).toISOString().replace('Z','+0000');
+  const ymd=n=>{const d=ago(n);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+  const V=(name,released,n)=>({id:name,name,archived:false,released,...(n!=null&&{releaseDate:ymd(n)})});
+  const BE=(key,sm,st,done)=>({type:{name:'Blocks'},inwardIssue:{key,fields:{summary:sm,status:{name:st,statusCategory:{key:done?'done':'new'}}}}});
+  const T=(key,sum,plat,since,fix,type,epic,dev,links)=>({key,fields:{summary:sum,labels:[plat],issuetype:{name:type},statuscategorychangedate:iso(since),fixVersions:fix,parent:{key:'APP-1',fields:{summary:epic}},customFields:{Developer:{id:'customfield_10141',value:{displayName:dev}}},issuelinks:links||[]}});
+  const iosR=V('iOS_v2.4.0',true,3),iosN=V('iOS_v2.5.0',false),andR=V('Android_v3.8.0',true,5);
+  const issues=[
+    T('APP-101','Savings goal progress ring on the home screen','iOS',12,[],'Story','Savings goals','Alex Rivera'),
+    T('APP-102','Fix the empty state of the activity list','iOS',11,[],'Bug','Activity','Sam Okoye'),
+    T('APP-103','Round-up rule setting','iOS',11,[],'Story','Savings goals','Alex Rivera'),
+    T('APP-104','Clearer wording on the biometric prompt','iOS',9,[],'Story','Onboarding','Priya Nair'),
+    T('APP-105','Ask for notifications after sign-up','iOS',9,[],'Story','Notifications','Priya Nair'),
+    T('APP-106','Currency format in the transfer summary','iOS',8,[],'Bug','Payments','Sam Okoye'),
+    T('APP-107','Dark mode contrast on the goal card','iOS',7,[],'Bug','Savings goals','Alex Rivera'),
+    T('APP-108','Link a second bank account','iOS',4,[],'Story','Payments','Jordan Lee',[BE('APP-401','BE: Endpoint for several bank accounts','Ready for review',false)]),
+    T('APP-109','Weekly summary card','iOS',3,[],'Story','Notifications','Priya Nair'),
+    T('APP-110','Goal reminders','iOS',2,[iosN],'Story','Notifications','Priya Nair'),
+    T('APP-111','Edit the goal name','iOS',2,[iosN],'Story','Savings goals','Alex Rivera'),
+    T('APP-112','Share sheet for the referral code','iOS',1,[iosN],'Story','Referrals','Jordan Lee'),
+    T('APP-113','Fix a crash when opening settings offline','iOS',1,[iosN],'Bug','Settings','Sam Okoye'),
+    T('APP-114','Statement export button','iOS',10,[iosR],'Story','Statements','Jordan Lee'),
+    T('APP-115','Accessibility labels on the tab bar','iOS',9,[iosR],'Bug','Settings','Sam Okoye'),
+    T('APP-116','Pull to refresh on the goals list','iOS',13,[V('iOS_v2.3.0',true,17)],'Story','Savings goals','Alex Rivera'),
+    T('APP-117','Goal progress widget','Android',10,[],'Story','Savings goals','Maya Chen'),
+    T('APP-118','Keyboard covers the amount field','Android',8,[],'Bug','Payments','Maya Chen'),
+    T('APP-119','Ask for notifications after sign-up','Android',7,[],'Story','Notifications','Diego Alvarez'),
+    T('APP-120','Round-up rule setting','Android',6,[],'Story','Savings goals','Diego Alvarez',[BE('APP-402','Backend: round-up rules','In Progress',false)]),
+    T('APP-121','Dark mode contrast on the goal card','Android',3,[],'Bug','Savings goals','Maya Chen'),
+    T('APP-122','Weekly summary card','Android',2,[],'Story','Notifications','Diego Alvarez'),
+    T('APP-123','Edit the goal name','Android',1,[],'Story','Savings goals','Maya Chen'),
+    T('APP-124','Statement export button','Android',9,[andR],'Story','Statements','Diego Alvarez'),
+    T('APP-125','Fix back navigation from settings','Android',6,[andR],'Bug','Settings','Maya Chen'),
+  ];
+  const sinceOf=Object.fromEntries(issues.map(i=>[i.key,Math.round((now-Date.parse(i.fields.statuscategorychangedate.replace('+0000','Z')))/D)]));
+  const REL={ios:[3,17,31],android:[5,19,33]};
+  // Queue size on a past day: it builds up after each release and drops when the tickets are moved to Done.
+  const sized=(d,p)=>{const r=REL[p].find(x=>x>=d)??45;return 3+Math.round((r-d)*(p==='ios'?1.5:1.1))+(d%3)};
+  const STAGE={android:{'In Progress':4,'Ready for review':3,'In Review':2,'Resolved':1},ios:{'In Progress':6,'Ready for review':5,'In Review':3,'Resolved':2}};
+  const answer=(server,tool,input)=>{
+    if(server==='Atlassian MCP'){
+      const jql=String(input.jql),plat=jql.match(/labels in \((\w+)\)/)?.[1];
+      if(input.searchResultMode==='count'){
+        const on=jql.match(/ON "(\d{4})-(\d{2})-(\d{2})"/);
+        if(on){const d=Math.round((new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate())-new Date(+on[1],+on[2]-1,+on[3]))/D);return{issues:{totalCount:sized(d,plat),nodes:[]}}}
+        const st=jql.match(/status = "([^"]+)"/)?.[1];return{issues:{totalCount:STAGE[plat]?.[st]??0,nodes:[]}};
+      }
+      const size=input.maxResults||10,from=+(input.nextPageToken||0),nodes=issues.slice(from,from+size);
+      return{issues:{nodes,pageInfo:{hasNextPage:from+size<issues.length,endCursor:String(from+size)}}};
+    }
+    const q=String(input.query);
+    if(/Bump version to/.test(q))return{items:[{number:310,title:'Bump version to 3.8.0',closed_at:iso(5)},{number:268,title:'Bump version to 3.7.0',closed_at:iso(19)},{number:231,title:'Bump version to 3.6.0',closed_at:iso(33)}],total_count:3};
+    const keys=[...q.matchAll(/"(APP-\d+)"/g)].map(m=>m[1]);
+    return{items:keys.map((k,i)=>{const t=issues.find(x=>x.key===k);return{number:400+Number(k.slice(4)),title:`${k} ${t?.fields.summary??''}`,repository_url:'https://api.github.com/repos/example-org/'+(t?.fields.labels[0]==='Android'?'example-app-android':'example-app-ios'),closed_at:iso(Math.max(0,sinceOf[k]-0.05))}}),total_count:keys.length};
+  };
+  return{callTool:async(server,tool,input)=>{await new Promise(r=>setTimeout(r,25));return{payload:answer(server,tool,input)}}};
+})();
+
+let mcp=null,rows=[],filter='all',busy=false,jiraAt=0,prs=new Map(),prNote='',prsOff=false,cuts=null,relf='all',q='',visited=false,baseline=null,baseAt=0,trend=new Map(),trendRun=0,trendLoaded=0,trendTotal=0,trendStarted=false,trendDenied=null,trendFailed=0,stages=null,stageRun=0,sortKey='since',sortDir=1,devBy='dev';
+const APP_REPO='example-app-android';
+
+async function call(server,tool,input,cache){
+  const once=async()=>{const r=await mcp.callTool(server,tool,input,{cache});return{payload:r.payload,at:r.cache?.storedAt??Date.now()}};
+  try{return await once()}
+  catch(e){if(!e?.retryable)throw e;await wait((e.retryAfterMs??1000)+Math.random()*800);return once()}
+}
+async function jira(cache){
+  const all=[];let token,size=10,at=Infinity;
+  do{
+    let r;
+    try{r=await call(SERVER,'searchJiraIssuesUsingJql',{cloudId:CLOUD,jql:JQL,fields:FIELDS,view:'evidence',maxResults:size,...(token&&{nextPageToken:token})},cache)}
+    catch(e){if(e?.code==='response_too_large'&&size>5){size=Math.floor(size/2);continue}throw e}
+    const p=r.payload;at=Math.min(at,r.at);
+    if(!Array.isArray(p?.issues?.nodes))throw{code:'shape',message:'Jira sent an answer this page does not understand.'};
+    all.push(...p.issues.nodes);
+    token=p.issues.pageInfo?.hasNextPage?p.issues.pageInfo.endCursor:null;
+  }while(token);
+  jiraAt=Math.min(at,Date.now());
+  return all.map(toRow).filter(r=>r.since&&/^[A-Z][A-Z0-9]+-\d+$/.test(r.key));
+}
+function toRow(n){
+  const f=n.fields??{},labels=(f.labels??[]).map(l=>String(l).toLowerCase());
+  const dev=Object.values(f.customFields??{}).find(c=>c?.id==='customfield_10141')?.value?.displayName;
+  // Fix versions are named Android_v1.13.0 / iOS_v1.13.0 and carry released and releaseDate.
+  const fix=(Array.isArray(f.fixVersions)?f.fixVersions:[]).map(v=>{
+    const m=String(v?.name??'').match(/^(android|ios)_v(\d+\.\d+)(?:\.\d+)?$/i);
+    return m?{name:String(v.name),plat:m[1].toLowerCase(),ver:m[2],released:v.released===true,at:Date.parse(v.releaseDate)}:null;
+  }).filter(Boolean);
+  // Linked tickets arrive with their status. A backend ticket is one whose summary starts with "BE:" or names Backend.
+  const be=(Array.isArray(f.issuelinks)?f.issuelinks:[]).map(l=>{
+    const o=l?.outwardIssue??l?.inwardIssue,sm=String(o?.fields?.summary??'');
+    if(!/^[A-Z][A-Z0-9]+-\d+$/.test(String(o?.key??'')))return null;
+    return{key:String(o.key),summary:sm,status:String(o.fields?.status?.name??''),done:o.fields?.status?.statusCategory?.key==='done',be:/^\s*(BE|Backend)\b|[·:-]\s*Backend\b|\bBackend:/i.test(sm)};
+  }).filter(x=>x&&x.be);
+  return{key:String(n.key??''),summary:f.summary??'',type:String(f.issuetype?.name??''),be,plat:PLAT.filter(p=>labels.includes(p)),fix,
+    dev:dev??f.assignee?.displayName??'Unassigned',since:Date.parse(f.statuscategorychangedate),
+    epic:f.parent?{key:String(f.parent.key??''),summary:f.parent.fields?.summary??''}:null};
+}
+const list=p=>{const a=Array.isArray(p)?p:p&&typeof p==='object'?Object.values(p).find(Array.isArray):null;if(!a)throw{code:'shape',message:'GitHub sent an answer this page does not understand.'};return a};
+async function pages(input,cache){
+  const all=[];let size=100;
+  for(let page=1;;page++){
+    let l;
+    try{l=list((await call(GH,'search_pull_requests',{...input,page,perPage:size},cache)).payload)}
+    catch(e){if(e?.code==='response_too_large'&&size>5&&page===1){size=Math.floor(size/3);page=0;continue}throw e}
+    all.push(...l);if(l.length<size)return all;
+  }
+}
+// closed_at is the merge time of a merged PR. If the tool does not return it, the release check is off and the rest still works.
+async function pagesAt(input,cache){
+  try{return await pages(input,cache)}
+  catch(e){if(DENIED.includes(e?.code)||!input.fields.includes('closed_at'))throw e;return pages({...input,fields:input.fields.filter(f=>f!=='closed_at')},cache)}
+}
+// A release is cut when its "Bump version to X.Y.0" PR merges into main: every PR merged earlier is in that release.
+async function loadCuts(cache){
+  try{
+    const l=await pagesAt({query:`is:merged repo:${ORG}/${APP_REPO} in:title "Bump version to"`,fields:['number','title','closed_at']},cache);
+    const c=l.map(p=>({ver:String(p.title).match(/Bump version to (\d+\.\d+)\.0\b/)?.[1],at:Date.parse(p.closed_at)})).filter(x=>x.ver&&x.at).sort((a,b)=>a.at-b.at);
+    cuts=c.length?c:null;
+  }catch(e){if(DENIED.includes(e?.code))throw e;cuts=null}
+}
+// Merged PRs of the waiting tickets, found by the key in the title. GitHub takes up to six keys in one search.
+async function loadPrs(keys,cache){
+  const found=new Map(keys.map(k=>[k,[]])),parts=[];
+  for(let n=0;n<keys.length;n+=6)parts.push(keys.slice(n,n+6));
+  let failed=0;
+  await Promise.all(parts.map(async part=>{
+    try{
+      const l=await pagesAt({query:`is:merged org:${ORG} in:title ${part.map(k=>`"${k}"`).join(' OR ')}`,fields:['number','title','repository_url','closed_at']},cache);
+      for(const p of l.sort((a,b)=>a.number-b.number)){
+        const k=String(p.title).match(/\b[A-Z][A-Z0-9_]+-\d+\b/)?.[0],repo=String(p.repository_url).split('/').pop();
+        if(found.has(k)&&/^[\w.-]+$/.test(repo))found.get(k).push({repo,number:+p.number,title:String(p.title),at:Date.parse(p.closed_at)});
+      }
+    }catch(e){failed++;if(DENIED.includes(e?.code))throw e}
+  }));
+  for(const[k,l]of found)prs.set(k,l);
+  prNote=failed?`${failed} GitHub ${failed===1?'request':'requests'} failed, so some pull requests may be missing. Refresh to try again.`:'';
+}
+
+// 1. Jira fix version of the ticket's platform: released means it shipped, not released means it is in the release being prepared.
+// 2. Android without a fix version: a ticket is in a release branch when its last PR into main merged before that release's cut;
+//    a twin PR titled "(X.Y.x)" went straight into that release branch. Without a PR, or without cut dates, the answer is unknown.
+// 3. iOS without a fix version: not in a version yet.
+const TWIN=/\((\d+\.\d+)\.(?:x|\d+)\)\s*$/;
+function release(r){
+  const fx=r.fix.filter(v=>r.plat.includes(v.plat)),done=fx.filter(v=>v.released).sort((a,b)=>(b.at||0)-(a.at||0))[0],open=fx.find(v=>!v.released);
+  if(done)return{kind:'released',ver:done.ver,name:done.name,at:done.at};
+  if(open)return{kind:'building',ver:open.ver,name:open.name};
+  if(!r.plat.includes('android'))return{kind:'nofix'};
+  if(!prs.has(r.key))return{kind:prsOff?'off':'load'};
+  if(!cuts)return{kind:'off'};
+  const l=prs.get(r.key).filter(p=>p.repo===APP_REPO&&p.at);
+  if(!l.length)return{kind:'none'};
+  const latest=a=>a.sort((x,y)=>y.at-x.at)[0],twin=latest(l.filter(p=>TWIN.test(p.title))),main=latest(l.filter(p=>!TWIN.test(p.title)));
+  if(twin&&(!main||twin.at>main.at))return{kind:'in',ver:twin.title.match(TWIN)[1]+'.x patch',at:twin.at};
+  const cut=cuts.find(c=>c.at>main.at);
+  return cut?{kind:'in',ver:cut.ver,at:cut.at}:{kind:'next'};
+}
+const age=r=>Math.max(0,Math.floor((Date.now()-r.since)/DAYMS));
+const grp=r=>{const k=release(r).kind;return k==='released'?'done':k==='building'||k==='in'?'rel':'wait'};
+const hay=r=>`${r.key} ${r.summary} ${r.dev} ${r.epic?.summary??''}`.toLowerCase();
+const byPlat=()=>rows.filter(r=>filter==='all'||r.plat.includes(filter));
+const RELRANK={released:0,in:1,building:2,next:3,nofix:4,none:5,load:6,off:6};
+const keyNum=r=>+r.key.split('-')[1];
+const SORTS={key:(a,b)=>keyNum(a)-keyNum(b),summary:(a,b)=>a.summary.localeCompare(b.summary),feature:(a,b)=>(a.epic?.summary??'~').localeCompare(b.epic?.summary??'~'),
+  plat:(a,b)=>a.plat.join().localeCompare(b.plat.join()),dev:(a,b)=>a.dev.localeCompare(b.dev),rel:(a,b)=>(RELRANK[release(a).kind]??6)-(RELRANK[release(b).kind]??6),
+  be:(a,b)=>b.be.filter(x=>!x.done).length-a.be.filter(x=>!x.done).length,since:(a,b)=>a.since-b.since};
+const SORTLABEL={key:'ticket',summary:'summary',feature:'feature',plat:'platform',dev:'developer',rel:'release state',be:'backend',since:'time waiting'};
+const visible=()=>byPlat().filter(r=>(relf==='all'||grp(r)===relf)&&(!q||hay(r).includes(q))).sort((a,b)=>sortDir*(SORTS[sortKey](a,b)||a.since-b.since));
+const ago=t=>{const d=Math.floor((Date.now()-t)/DAYMS);return d<=0?'today':d===1?'yesterday':d+' days ago'};
+const when=t=>t?`${esc(fmtLocal.format(new Date(t)))} (${ago(t)})`:'';
+const EMPTY=()=>rows.length?'No tickets match these filters.':'Nothing is waiting for a release.';
+
+function tiles(){
+  const t=(n,l,s)=>`<div class="card tile"><div class="n">${n}</div><div>${l}</div><div class="mute s">${s}</div></div>`;
+  const old=rows.filter(r=>age(r)>=7).length,oldest=rows.length?Math.max(...rows.map(age)):0;
+  const rel=rows.map(release),checked=rel.some(x=>['released','building','in','next','nofix'].includes(x.kind)),inRel=rel.filter(x=>['released','building','in'].includes(x.kind)).length;
+  $('tiles').innerHTML=t(rows.length,'Waiting for release','merged, not shipped')+
+    t(rows.filter(r=>r.plat.includes('android')).length,'Android','tickets')+
+    t(rows.filter(r=>r.plat.includes('ios')).length,'iOS','tickets')+
+    t(old,'Waiting over a week',rows.length?`oldest ${oldest} ${oldest===1?'day':'days'}`:'')+
+    t(checked?inRel:'—','Already in a release',checked?'released or in a release branch':'release check not available')+
+    t(rows.filter(r=>r.be.some(b=>!b.done)).length,'Backend not done','linked backend tickets');
+}
+
+function chart(l){
+  const el=$('chart'),lg=$('legend');
+  if(!l.length){el.innerHTML=`<p class="mute empty">${EMPTY()}</p>`;lg.innerHTML='';return}
+  const today=dayOf(Date.now()),min=Math.min(...l.map(r=>dayOf(r.since))),span=Math.round((today-min)/DAYMS)+1,step=span>45?7:1,nb=Math.ceil(span/step);
+  const b=Array.from({length:nb},(_,i)=>({t:min+i*step*DAYMS,a:0,i:0,x:0}));
+  for(const r of l){const k=r.plat.length>1?'x':r.plat[0]==='android'?'a':'i';b[Math.min(nb-1,Math.floor((dayOf(r.since)-min)/DAYMS/step))][k]++}
+  const tot=x=>x.a+x.i+x.x,max=Math.max(...b.map(tot)),ts=max<=5?1:Math.ceil(max/5),ymax=Math.ceil(max/ts)*ts;
+  const W=Math.max(300,Math.round(el.clientWidth||720)),H=Math.round(Math.min(280,Math.max(200,W*.28))),L=30,R=8,T=(cuts&&filter!=='ios')?26:12,B=30,pw=W-L-R,ph=H-T-B,bw=pw/nb,gap=Math.min(4,bw*.2),y=v=>T+ph-v/ymax*ph;
+  let g='',bars='',xl='';
+  for(let v=0;v<=ymax;v+=ts)g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  const every=Math.ceil(nb/Math.max(3,Math.floor(W/90)));
+  b.forEach((x,n)=>{
+    let top=0;const bx=L+n*bw+gap/2,w=Math.max(1,bw-gap);
+    for(const[k,c]of[['a','sa'],['i','si'],['x','sx']]){if(!x[k])continue;const h=x[k]/ymax*ph;bars+=`<rect class="${c}" x="${bx}" y="${y(top+x[k])}" width="${w}" height="${h}" rx="2"/>`;top+=x[k]}
+    const when=step===1?fmtUtc.format(x.t):`week of ${fmtUtc.format(x.t)}`,txt=`${when}: ${x.a} Android, ${x.i} iOS${x.x?`, ${x.x} both`:''}`;
+    bars+=`<rect x="${L+n*bw}" y="${T}" width="${bw}" height="${ph}" fill="transparent"><title>${esc(txt)}</title></rect>`;
+    if((n%every===0&&nb-1-n>=every)||n===nb-1)xl+=`<text x="${bx+w/2}" y="${H-10}" text-anchor="${n===nb-1&&nb>1?'end':'middle'}">${esc(fmtUtc.format(x.t))}</text>`;
+  });
+  // Release cuts inside the range, drawn as dashed lines (Android only).
+  let marks='',shown=0;
+  if(cuts&&filter!=='ios')for(const c of cuts){
+    const d=dayOf(c.at);if(d<min||d>today)continue;
+    const x=L+((d-min)/DAYMS/step+.5)*bw;shown++;
+    marks+=`<line class="cut" x1="${x}" x2="${x}" y1="${T}" y2="${T+ph}"/><text x="${x}" y="${shown%2?T-4:T-15}" text-anchor="middle">${esc(c.ver)}</text>`;
+  }
+  el.innerHTML=`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${l.length} tickets waiting, ${step===1?'per day':'per week'}`)}">${g}${bars}${marks}${xl}</svg>`;
+  const used=[['sa','Android',b.some(x=>x.a)],['si','iOS',b.some(x=>x.i)],['sx','Both platforms',b.some(x=>x.x)]].filter(s=>s[2]);
+  const col={sa:'--c-a',si:'--c-i',sx:'--c-x'};
+  lg.innerHTML=used.map(s=>`<span><i style="background:var(${col[s[0]]})"></i>${s[1]}</span>`).join('')+(shown?'<span>Dashed line: Android release cut (version)</span>':'')+(step===7?'<span>One bar per week</span>':'');
+}
+
+function prCell(r){
+  const l=prs.get(r.key);
+  if(l==null)return prsOff?'<span class="mute s">n/a</span>':'<span class="mute s">…</span>';
+  if(!l.length)return'<span class="mute s">none found</span>';
+  return l.map(p=>`<a class="p" href="#" target="_blank" rel="noopener" title="Pull request (example)">${esc(p.repo.replace(/^example-app-/,''))}#${p.number}</a>`).join('');
+}
+function relCell(r){
+  const x=release(r);
+  if(x.kind==='released')return`<span class="p r" title="${esc(`Fix version ${x.name} was released${x.at?' on '+fmtLocal.format(new Date(x.at)):''}. The ticket can move to Done.`)}">Released ${esc(x.ver)}</span>`;
+  if(x.kind==='building')return`<span class="p a" title="${esc(`Fix version ${x.name} is not released yet: the ticket is in the release being prepared.`)}">In ${esc(x.ver)}, not released</span>`;
+  if(x.kind==='next')return'<span class="p g" title="Merged after the last release cut, so it goes out in the next release.">Next release</span>';
+  if(x.kind==='in')return`<span class="p a" title="${esc(`Its last PR merged before the ${x.ver} cut (${fmtLocal.format(new Date(x.at))}), but Jira has no fix version yet. Check whether it shipped.`)}">In ${esc(x.ver)} branch</span>`;
+  if(x.kind==='nofix')return'<span class="mute s" title="The ticket has no fix version yet. Tickets get one when their release ships.">no fix version yet</span>';
+  if(x.kind==='none')return'<span class="mute s">no Android PR found</span>';
+  if(x.kind==='load')return'<span class="mute s">…</span>';
+  if(x.kind==='off')return'<span class="mute s">n/a</span>';
+  return'<span class="mute s">—</span>';
+}
+function table(l){
+  $('count').textContent=`${l.length} ${l.length===1?'ticket':'tickets'}, sorted by ${SORTLABEL[sortKey]} (${sortDir===1?(sortKey==='since'?'oldest first':'A to Z'):(sortKey==='since'?'newest first':'Z to A')}).`;
+  if(!l.length){$('tbl').innerHTML=`<p class="mute empty">${EMPTY()}</p>`;return}
+  const body=l.map(r=>{
+    const d=age(r),cls=d>=14?'r':d>=7?'a':'g',plat=r.plat.map(p=>`<span class="p b2">${LABEL[p]}</span>`).join('');
+    const epic=r.epic&&/^[A-Z][A-Z0-9]+-\d+$/.test(r.epic.key)?`<a class="sm mute s" href="${BROWSE}${esc(r.epic.key)}" target="_blank" rel="noopener" title="${esc(r.epic.key+': '+r.epic.summary)}">${esc(r.epic.summary||r.epic.key)}</a>`:'<span class="mute s">—</span>';
+    const types=`${esc(r.type)} · ${r.plat.map(p=>LABEL[p]).join(' + ')}`;
+    return`<tr><td class="c1"><a class="key" href="${BROWSE}${esc(r.key)}" target="_blank" rel="noopener" title="Open in Jira">${esc(r.key)}</a>${baseline&&!baseline.has(r.key)?' <span class="p k" title="Not in the queue at your last visit">new</span>':''}<div class="mute s">${types}</div></td>
+<td class="sm"><a href="${BROWSE}${esc(r.key)}" target="_blank" rel="noopener" title="${esc(r.summary)}">${esc(r.summary)}</a></td>
+<td class="c3" data-l="Feature">${epic}</td><td class="c4" data-l="Developer">${esc(r.dev)}</td>
+<td class="c5" data-l="PRs">${prCell(r)}</td>
+<td class="c7" data-l="Release">${relCell(r)}</td>
+<td class="c8" data-l="Backend">${beCell(r)}</td>
+<td class="c6" data-l="Ready since"><span class="p ${cls}" title="Ready for Deployment since ${esc(fmtLocal.format(new Date(r.since)))}">${esc(fmtLocal.format(new Date(r.since)))} · ${d}d</span></td></tr>`;
+  }).join('');
+  $('tbl').innerHTML=`<table><thead><tr><th class="c1" aria-sort="${sortKey==='key'?(sortDir===1?'ascending':'descending'):'none'}"><button class="th" type="button" data-s="key">Ticket${sortKey==='key'?(sortDir===1?' ↑':' ↓'):''}</button></th><th class="" aria-sort="${sortKey==='summary'?(sortDir===1?'ascending':'descending'):'none'}"><button class="th" type="button" data-s="summary">Summary${sortKey==='summary'?(sortDir===1?' ↑':' ↓'):''}</button></th><th class="c3" aria-sort="${sortKey==='feature'?(sortDir===1?'ascending':'descending'):'none'}"><button class="th" type="button" data-s="feature">Feature${sortKey==='feature'?(sortDir===1?' ↑':' ↓'):''}</button></th><th class="c4" aria-sort="${sortKey==='dev'?(sortDir===1?'ascending':'descending'):'none'}"><button class="th" type="button" data-s="dev">Developer${sortKey==='dev'?(sortDir===1?' ↑':' ↓'):''}</button></th><th class="c5">Merged PRs</th><th class="c7" aria-sort="${sortKey==='rel'?(sortDir===1?'ascending':'descending'):'none'}"><button class="th" type="button" data-s="rel">Release${sortKey==='rel'?(sortDir===1?' ↑':' ↓'):''}</button></th><th class="c8" aria-sort="${sortKey==='be'?(sortDir===1?'ascending':'descending'):'none'}"><button class="th" type="button" data-s="be">Backend${sortKey==='be'?(sortDir===1?' ↑':' ↓'):''}</button></th><th class="c6" aria-sort="${sortKey==='since'?(sortDir===1?'ascending':'descending'):'none'}"><button class="th" type="button" data-s="since">Ready since${sortKey==='since'?(sortDir===1?' ↑':' ↓'):''}</button></th></tr></thead><tbody>${body}</tbody></table>`;
+}
+function followups(){
+  const by=new Map();
+  for(const r of byPlat()){const g=grp(r),o=by.get(r.dev)??{done:[],old:[]};if(g==='done')o.done.push(r);else if(g==='wait'&&age(r)>=7)o.old.push(r);by.set(r.dev,o)}
+  const out=[`Release queue, ${fmtLocal.format(new Date())}`];
+  for(const[d,o]of[...by].sort((a,b)=>a[0].localeCompare(b[0]))){
+    if(!o.done.length&&!o.old.length)continue;
+    out.push('',d+':');
+    if(o.done.length)out.push(`- Can move to Done (fix version released): ${o.done.map(r=>r.key).join(', ')}`);
+    if(o.old.length)out.push(`- Waiting over a week, not in a release yet: ${o.old.map(r=>`${r.key} (${age(r)}d)`).join(', ')}`);
+  }
+  if(out.length===1)out.push('','Nothing needs follow-up.');
+  return out.join('\n');
+}
+// Tickets earlier in the flow, counted by Jira per platform (epics excluded).
+const STAGES=['In Progress','Ready for review','In Review','Resolved'];
+async function loadStages(){
+  const run=++stageRun,out={android:{},ios:{}},jobs=PLAT.flatMap(p=>STAGES.map(s=>[p,s])),cache={staleTime:3e5,gcTime:36e5};
+  await pool(jobs,4,async([p,s])=>{try{out[p][s]=await count(`project in ("APP") AND issuetype != Epic AND labels in (${p}) AND status = "${s}"`,cache)}catch{}});
+  if(run===stageRun){stages=out;draw()}
+}
+function beCell(r){
+  if(!r.be.length)return'<span class="mute s">—</span>';
+  const open=r.be.filter(b=>!b.done);
+  if(!open.length)return'<span class="p g" title="All linked backend tickets are done in Jira.">done</span>';
+  return open.map(b=>`<a class="p a" href="${BROWSE}${esc(b.key)}" target="_blank" rel="noopener" title="${esc(b.key+': '+b.summary+' ('+b.status+'), not done in Jira')}">${esc(b.key)} · ${esc(b.status)}</a>`).join('');
+}
+function pipeline(){
+  const row=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`;
+  $('pipe').innerHTML=PLAT.filter(p=>filter==='all'||filter===p).map(p=>{
+    const fx=rows.flatMap(r=>r.fix).filter(v=>v.plat===p),uniq=a=>[...new Map(a.map(v=>[v.name,v])).values()];
+    const last=uniq(fx.filter(v=>v.released)).sort((a,b)=>(b.at||0)-(a.at||0))[0],open=uniq(fx.filter(v=>!v.released));
+    const mine=rows.filter(r=>r.plat.includes(p)),noFix=mine.filter(r=>!r.fix.some(v=>v.plat===p)).length,cut=p==='android'&&cuts?cuts[cuts.length-1]:null;
+    return`<section class="card pl"><h2>${LABEL[p]} releases</h2><dl>`
+      +row('Latest released version',last?`${esc(last.ver)} · ${when(last.at)}`:'—')
+      +row('In preparation',open.length?open.map(v=>`${esc(v.ver)} · ${rows.filter(r=>r.fix.some(x=>x.name===v.name)).length} tickets`).join(', '):'none')
+      +(open.length?row('Release notes',open.map(v=>`<button class="b" type="button" data-v="${esc(v.name)}">Copy ${esc(v.ver)}</button>`).join(' ')):'')
+      +(cut?row('Latest release cut',`${esc(cut.ver)} · ${when(cut.at)}`):'')
+      +(stages?row('Before the queue',STAGES.map(x=>`${esc(x)} ${stages[p][x]??'…'}`).join(' · ')):'')
+      +row('Waiting, no fix version',`${noFix} of ${mine.length}`+(noFix?` <button class="b" type="button" data-k="${p}">Copy keys</button>`:''))
+      +'</dl></section>';
+  }).join('');
+}
+function filters(){
+  const p=byPlat(),n={all:p.length,done:0,rel:0,wait:0};
+  for(const r of p)n[grp(r)]++;
+  for(const b of $('relf').children)b.textContent=`${b.dataset.l} · ${n[b.dataset.r]}`;
+  const keys=p.filter(r=>grp(r)==='done').map(r=>r.key),c=$('copy');
+  c.hidden=!keys.length;c.dataset.keys=keys.join(', ');c.textContent=`Copy ${keys.length} ${keys.length===1?'key':'keys'} to move to Done`;
+}
+function devs(l){
+  const el=$('devs'),lg=$('devleg');
+  $('devtitle').textContent=devBy==='dev'?'Who has tickets waiting':'Which features have tickets waiting';$('devsub').textContent=`By ${devBy==='dev'?'developer':'feature'}, and where each ticket stands.`;
+  if(!l.length){el.innerHTML=`<p class="mute empty">${EMPTY()}</p>`;lg.innerHTML='';return}
+  const m=new Map();
+  for(const r of l){const n=devBy==='dev'?r.dev:(r.epic?.summary||'No feature'),o=m.get(n)??{name:n,done:0,rel:0,wait:0};o[grp(r)]++;m.set(n,o)}
+  const tot=o=>o.done+o.rel+o.wait,a=[...m.values()].sort((x,y)=>tot(y)-tot(x)||x.name.localeCompare(y.name)),max=Math.max(...a.map(tot));
+  const seg=(o,k,c,t)=>o[k]?`<i class="${c}" style="width:${o[k]/max*100}%" title="${o[k]} ${t}"></i>`:'';
+  el.innerHTML=a.map(o=>`<div class="dev"><span class="t" title="${esc(o.name)}">${esc(o.name)}</span><div class="bar">${seg(o,'done','gd','can move to Done')}${seg(o,'rel','gr','in a release')}${seg(o,'wait','gw','not in a release yet')}</div><span class="n">${tot(o)}</span></div>`).join('');
+  lg.innerHTML=[['gd','Can move to Done'],['gr','In a release'],['gw','Not in a release yet']].map(x=>`<span><i class="${x[0]}"></i>${x[1]}</span>`).join('');
+}
+function notes(name){
+  const l=rows.filter(r=>r.fix.some(v=>v.name===name)),g=new Map();
+  for(const r of l){const k=r.epic?.summary||'Other';if(!g.has(k))g.set(k,[]);g.get(k).push(r)}
+  const out=[`${name.replace('_v',' ')} (not released yet): ${l.length} ${l.length===1?'ticket':'tickets'}`];
+  for(const[k,a]of[...g].sort((x,y)=>(x[0]==='Other')-(y[0]==='Other')||x[0].localeCompare(y[0]))){out.push('',k);for(const r of a.sort((x,y)=>x.key.localeCompare(y.key)))out.push(`- ${r.key} ${r.summary} (${r.dev})`)}
+  return out.join('\n');
+}
+// What changed since the viewer's last visit in this browser. The visit before this one becomes the baseline once 30 minutes have passed.
+function markNew(keys){
+  if(visited)return;visited=true;
+  let st={};try{st=JSON.parse(localStorage.getItem('release-queue-seen')||'{}')||{}}catch{st={}}
+  const now=Date.now();let base=st.base,cur=st.cur;
+  if(cur&&now-cur.at>18e5)base=cur;
+  baseline=Array.isArray(base?.keys)?new Set(base.keys):null;baseAt=base?.at??0;
+  try{localStorage.setItem('release-queue-seen',JSON.stringify({base,cur:{at:cur&&now-cur.at<=18e5?cur.at:now,keys}}))}catch{}
+}
+function delta(){
+  const el=$('delta');
+  if(!rows.length){el.hidden=true;return}
+  el.hidden=false;
+  if(!baseline){el.textContent='First visit in this browser. From your next visit, new and finished tickets are marked here.';return}
+  const now=new Set(rows.map(r=>r.key)),added=rows.filter(r=>!baseline.has(r.key)).length,left=[...baseline].filter(k=>!now.has(k)).length;
+  el.textContent=`Since your last visit (${fmtLocal.format(new Date(baseAt))}): ${added} new in the queue, ${left} left it.`;
+}
+async function copyText(text,btn,done,after){
+  try{await navigator.clipboard.writeText(text);const o=btn.textContent;btn.textContent=done;setTimeout(()=>{btn.textContent=o;after?.()},1500)}
+  catch{
+    const m=$('msg');m.textContent='Copy this text: ';
+    const t=document.createElement('textarea');t.readOnly=true;t.value=text;t.rows=Math.min(8,text.split('\n').length);t.setAttribute('aria-label','Text to copy');
+    t.style.cssText='flex:1;min-width:240px;font:inherit;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:inherit';
+    m.append(t);t.select();
+  }
+}
+// Queue size per day: Jira counts the tickets whose status was Ready for Deployment on that day. Past days are cached for a week;
+// today comes from the live list. Calls run four at a time and the chart fills in as they answer.
+async function pool(items,n,fn){const q=[...items];await Promise.all(Array.from({length:n},async()=>{while(q.length)await fn(q.shift())}))}
+async function count(jql,cache){
+  const r=await call(SERVER,'searchJiraIssuesUsingJql',{cloudId:CLOUD,jql,searchResultMode:'count',maxResults:1},cache),n=r.payload?.issues?.totalCount;
+  if(!Number.isFinite(n))throw{code:'shape',message:'Jira sent an answer this page does not understand.'};
+  return n;
+}
+const dkey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const lastDays=()=>Array.from({length:30},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(29-i));return dkey(d)});
+async function loadTrend(){
+  const run=++trendRun,days=lastDays().slice(0,29),jobs=[],cache={staleTime:6048e5,gcTime:6048e5};
+  for(const k of days)for(const p of PLAT)if(trend.get(k)?.[p]==null)jobs.push([k,p]);
+  trendTotal=jobs.length;trendLoaded=0;trendDenied=null;trendFailed=0;
+  await pool(jobs,4,async([k,p])=>{
+    if(run!==trendRun||trendDenied)return;
+    try{const n=await count(`project in ("APP") AND labels in (${p}) AND status WAS "Ready for Deployment" ON "${k}"`,cache);const o=trend.get(k)??{};o[p]=n;trend.set(k,o)}
+    catch(e){if(DENIED.includes(e?.code))trendDenied=e;else trendFailed++}
+    trendLoaded++;if(run===trendRun&&trendLoaded%6===0)drawTrend();
+  });
+  if(run===trendRun)drawTrend();
+}
+function drawTrend(){
+  const el=$('trend'),lg=$('trendleg'),note=$('trendnote');
+  if(!rows.length)return;
+  const ps=PLAT.filter(p=>filter==='all'||filter===p),days=lastDays(),last=days.length-1;
+  const val=(k,p)=>k===days[last]?rows.filter(r=>r.plat.includes(p)).length:trend.get(k)?.[p];
+  const base='Tickets in Ready for Deployment on each of the last 30 days.';
+  note.textContent=trendDenied?`${explain(trendDenied,'Jira')} Showing today only.`:trendLoaded<trendTotal?`${base} Loading history… ${trendLoaded} of ${trendTotal}`:trendFailed?`${base} ${trendFailed} ${trendFailed===1?'day':'days'} could not be read and show as gaps.`:base;
+  const vals=ps.flatMap(p=>days.map(k=>val(k,p))).filter(v=>v!=null),max=Math.max(1,...vals),ts=max<=5?1:Math.ceil(max/5),ymax=Math.ceil(max/ts)*ts;
+  const W=Math.max(300,Math.round(el.clientWidth||720)),H=Math.round(Math.min(300,Math.max(230,W*.26))),L=30,R=36,B=28,pw=W-L-R,x=i=>L+i/last*pw;
+  // Releases inside the window, from the released fix versions found on the waiting tickets. Labels on neighbouring days would
+  // collide, so each takes the first row where it starts after the previous label of that row ends; the plot starts below the last row.
+  const rel=new Map();for(const r of rows)for(const v of r.fix)if(v.released&&v.at&&ps.includes(v.plat))rel.set(v.name,v);
+  const ends=[],placed=[...rel.values()].map(v=>({v,i:days.indexOf(dkey(new Date(v.at)))})).filter(m=>m.i>=0).sort((a,b)=>a.i-b.i).map(m=>{
+    const label=m.v.ver,w=label.length*6.4,cx=x(m.i),x0=cx-w/2;
+    let row=ends.findIndex(e=>x0>e+4);if(row<0){row=ends.length;ends.push(0)}ends[row]=cx+w/2;
+    return{label,cx,row,c:m.v.plat==='android'?'a':'i'};
+  });
+  const T=16+Math.max(1,ends.length)*12,ph=H-T-B,y=v=>T+ph-v/ymax*ph;
+  let g='',lines='',hover='',xl='',marks='';
+  for(let v=0;v<=ymax;v+=ts)g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  const xs=Math.max(1,Math.ceil(30/Math.max(3,Math.floor(W/90))));
+  days.forEach((k,i)=>{if((i%xs===0&&last-i>=xs/2)||i===last)xl+=`<text x="${x(i)}" y="${H-8}" text-anchor="${i===last?'end':'middle'}">${esc(fmtUtc.format(Date.parse(k+'T12:00:00Z')))}</text>`});
+  let mtext='';
+  for(const o of placed){
+    marks+=`<line class="cut ${o.c}" x1="${o.cx}" x2="${o.cx}" y1="${14+o.row*12}" y2="${T+ph}"/>`;
+    mtext+=`<text class="mk ${o.c}" x="${o.cx}" y="${11+o.row*12}" text-anchor="middle">${esc(o.label)}</text>`;
+  }
+  marks+=mtext;
+  for(const p of ps){
+    let d='',pen=false;
+    days.forEach((k,i)=>{const v=val(k,p);if(v==null){pen=false;return}d+=`${pen?'L':'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)} `;pen=true});
+    const c=p==='android'?'a':'i',lv=val(days[last],p);
+    lines+=`<path class="ln l${c}" d="${d}"/><circle class="d${c}" cx="${x(last)}" cy="${y(lv)}" r="3.5"/><text class="val ${c}" x="${x(last)+9}" y="${y(lv)+4}">${lv}</text>`;
+  }
+  days.forEach((k,i)=>{
+    const t=ps.map(p=>`${LABEL[p]} ${val(k,p)??'?'}`).join(', ');
+    hover+=`<rect x="${x(i)-pw/last/2}" y="${T}" width="${pw/last}" height="${ph}" fill="transparent"><title>${esc(fmtUtc.format(Date.parse(k+'T12:00:00Z'))+': '+t)}</title></rect>`;
+  });
+  el.innerHTML=`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tickets waiting over the last 30 days">${g}${marks}${lines}${hover}${xl}</svg>`;
+  lg.innerHTML=ps.map(p=>`<span><i style="background:var(--c-${p==='android'?'a':'i'})"></i>${LABEL[p]}</span>`).join('')+(marks?'<span>Vertical lines: version released (dashed Android, dotted iOS)</span>':'');
+}
+function draw(){const l=visible();tiles();delta();pipeline();filters();chart(l);devs(l);table(l);drawTrend()}
+
+function explain(e,app){
+  const c=e?.code;
+  if(c==='needs_reauth'||c==='server_not_connected'||c==='selection_required')return`${app} isn't connected. Check claude.ai Settings → Connectors.`;
+  if(c==='not_in_manifest'||c==='consent_required'||c==='approval_required'||c==='not_granted')return`${app} is not allowed for this page. Allow it in the page's permissions and refresh.`;
+  if(c==='blocked_by_policy')return`${app} is unavailable for your account.`;
+  if(c==='held_export'&&e.message)return e.message;
+  if(c==='server_unavailable'||c==='upstream_error')return`${app} did not answer. Try again in a moment.`;
+  return e?.message||`${app} returned an error.`;
+}
+function fail(msg){
+  const m=$('msg');m.textContent=msg+' ';
+  const b=document.createElement('button');b.className='b';b.type='button';b.textContent='Try again';b.onclick=()=>refresh(true);m.append(b);
+}
+
+async function refresh(renew){
+  if(busy)return;busy=true;$('refresh').disabled=true;$('msg').textContent='';
+  $('at').textContent=rows.length?`As of ${clock(jiraAt)}, updating…`:'Loading from Jira…';
+  let app='Jira';
+  try{
+    mcp??=sampleMcp;
+    if(!mcp)throw{code:'none',message:'Live data is not available in this view. Open the page on claude.ai, signed in to your company account.'};
+    if(!rows.length){
+      try{rows=await jira(SAVED);draw();$('at').textContent=`As of ${clock(jiraAt)}, updating…`}
+      catch(e){if(DENIED.includes(e?.code))throw e}
+    }
+    rows=await jira(NEW);markNew(rows.map(r=>r.key));draw();
+    $('at').textContent='Updated '+clock(jiraAt);
+    app='GitHub';
+    prsOff=false;
+    await loadCuts(renew?NEW:SAVED);draw();
+    const keys=rows.map(r=>r.key).filter(k=>renew||!prs.has(k));
+    if(keys.length)await loadPrs(keys,renew?NEW:SAVED);
+    draw();
+    if(prNote){$('msg').textContent=prNote}
+  }catch(e){
+    $('at').textContent=rows.length?`Showing data as of ${clock(jiraAt)}`:'No data';
+    if(app==='GitHub'&&rows.length){$('msg').textContent=explain(e,app)+' Tickets are shown without pull requests.';prsOff=true;draw()}
+    else{fail(e?.code==='none'||e?.code==='shape'?e.message:explain(e,app));if(!rows.length){tiles();for(const id of['pipe','chart','legend','devs','devleg','trend','trendleg','tbl'])$(id).innerHTML=''}}
+  }
+  busy=false;$('refresh').disabled=false;
+  if(rows.length&&!trendStarted){trendStarted=true;loadTrend().catch(()=>{})}
+  if(rows.length)loadStages().catch(()=>{});
+}
+$('refresh').onclick=()=>refresh(true);
+function sync(){
+  for(const b of $('view').children)b.setAttribute('aria-pressed',String(b.dataset.f===filter));
+  for(const b of $('relf').children)b.setAttribute('aria-pressed',String(b.dataset.r===relf));
+  if(rows.length)draw();
+}
+// The filters live in the address (#ios-done), so a filtered view can be sent as a link.
+const setHash=()=>{try{location.hash=`${filter}-${relf}`}catch{}};
+function applyHash(){
+  const m=String(location.hash).match(/^#(all|android|ios)-(all|done|rel|wait)$/);
+  if(!m)return;filter=m[1];relf=m[2];sync();
+}
+$('view').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.f;sync();setHash()};
+$('relf').onclick=e=>{const b=e.target.closest('button');if(!b)return;relf=b.dataset.r;sync();setHash()};
+$('q').oninput=e=>{q=e.target.value.trim().toLowerCase();if(rows.length)draw()};
+$('copy').onclick=()=>copyText(`key in (${$('copy').dataset.keys})`,$('copy'),'Copied',filters);
+$('pipe').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.v)copyText(notes(b.dataset.v),b,'Copied');
+  else if(b.dataset.k)copyText(`key in (${rows.filter(r=>r.plat.includes(b.dataset.k)&&!r.fix.some(v=>v.plat===b.dataset.k)).map(r=>r.key).join(', ')})`,b,'Copied');
+};
+$('by').onclick=e=>{const b=e.target.closest('button');if(!b)return;devBy=b.dataset.b;for(const x of $('by').children)x.setAttribute('aria-pressed',String(x===b));if(rows.length)draw()};
+$('fu').onclick=()=>copyText(followups(),$('fu'),'Copied');
+$('tbl').onclick=e=>{
+  const b=e.target.closest('button.th');if(!b)return;
+  if(sortKey===b.dataset.s)sortDir=-sortDir;else{sortKey=b.dataset.s;sortDir=1}
+  if(rows.length)draw();
+};
+let rw=0,rt;
+window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{const w=window.innerWidth;if(w!==rw){rw=w;if(rows.length)draw()}},150)});
+document.addEventListener('click',e=>{if(e.target.closest('a[target=_blank]'))e.preventDefault()});
+window.addEventListener('hashchange',applyHash);
+applyHash();
+refresh(false);
+</script>
+
+</body></html>
