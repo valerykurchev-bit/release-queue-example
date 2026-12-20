@@ -13,6 +13,10 @@ What it shows:
 - A chart of when tickets became ready, a per-developer or per-feature breakdown, and a queue-size trend with release markers.
 - A sortable, searchable ticket table with filters for release state, copy buttons for follow-ups and release notes, and filter links such as `#ios-done`.
 
+## See also
+
+- [Tallinn Flights 2026](https://valerykurchev-bit.github.io/tallinn-flights/): another single-page dashboard, on Tallinn Airport passengers, routes, airlines and fares in 2026, in English, Russian and Estonian. Unlike this example it uses real published figures. Source: [tallinn-flights](https://github.com/valerykurchev-bit/tallinn-flights).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
